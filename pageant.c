@@ -29,6 +29,8 @@ void random_read(void *buf, size_t size)
 
 static bool pageant_local = false;
 
+void (*pageant_key_used_hook)(void) = NULL;
+
 struct PageantClientDialogId {
     int dummy;
 };
@@ -745,6 +747,8 @@ static void signop_coroutine(PageantAsyncOp *pao)
     strbuf *signature = strbuf_new();
     ssh_key_sign(so->priv->skey, ptrlen_from_strbuf(so->data_to_sign),
                  so->flags, BinarySink_UPCAST(signature));
+    if (pageant_key_used_hook)
+        pageant_key_used_hook();
 
     response = strbuf_new();
     put_byte(response, SSH2_AGENT_SIGN_RESPONSE);
@@ -798,10 +802,17 @@ static void unblock_pending_gui_requests(void)
     }
 }
 
-void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
+ptrlen pageant_passphrase_request_key(PageantClientDialogId *dlgid)
+{
+    PageantPrivateKey *priv = container_of(dlgid, PageantPrivateKey, dlgid);
+    return ptrlen_from_strbuf(priv->base_pub);
+}
+
+bool pageant_passphrase_request_success(PageantClientDialogId *dlgid,
                                         ptrlen passphrase)
 {
     PageantPrivateKey *priv = container_of(dlgid, PageantPrivateKey, dlgid);
+    bool decrypted = false;
 
     assert(gui_request_in_progress);
     gui_request_in_progress = false;
@@ -809,7 +820,7 @@ void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
 
     if (priv->moribund) {
         pk_priv_free(priv);
-        return;
+        return false;
     }
 
     if (!priv->skey) {
@@ -825,7 +836,7 @@ void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
 
         if (!skey) {
             fail_requests_for_key(priv, "unable to decrypt key");
-            return;
+            return false;
         } else if (skey == SSH2_WRONG_PASSPHRASE) {
             /*
              * Find a PageantClient to use for another attempt at
@@ -838,7 +849,7 @@ void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
                  * this point, we need not bother putting up a request
                  * at all any more.
                  */
-                return;
+                return false;
             }
 
             PageantSignOp *so = container_of(priv->blocked_requests.next,
@@ -849,11 +860,12 @@ void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
                 fail_requests_for_key(priv, "unable to continue creating "
                                       "passphrase prompts");
             }
-            return;
+            return false;
         } else {
             priv->skey = skey->key;
             sfree(skey->comment);
             sfree(skey);
+            decrypted = true;
             keylist_update();
         }
     }
@@ -861,6 +873,8 @@ void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
     unblock_requests_for_key(priv);
 
     unblock_pending_gui_requests();
+
+    return decrypted;
 }
 
 void pageant_passphrase_request_refused(PageantClientDialogId *dlgid)
@@ -1064,6 +1078,8 @@ static PageantAsyncOp *pageant_make_op(
         }
         priv = pub_to_priv(pub);
         response = rsa_ssh1_decrypt(challenge, priv->rkey);
+        if (pageant_key_used_hook)
+            pageant_key_used_hook();
 
         {
             ssh_hash *h = ssh_hash_new(&ssh_md5);
@@ -1696,6 +1712,61 @@ void pageant_reencrypt_all(void)
     PageantPublicKey *pub;
     for (int i = 0; (pub = index234(pubkeytree, i)) != NULL; i++)
         reencrypt_key(pub);
+}
+
+PageantPassphraseCheck pageant_check_key_passphrase(ptrlen pubblob,
+                                                    const char *passphrase)
+{
+    PageantPublicKey *pub = findpubkey2(pubblob);
+    if (!pub)
+        return PAGEANT_PP_CANNOT_CHECK;
+    PageantPrivateKey *priv = pub_to_priv(pub);
+    if (priv->sort.ssh_version != 2 || !priv->encrypted_key_file)
+        return PAGEANT_PP_CANNOT_CHECK;
+
+    BinarySource src[1];
+    BinarySource_BARE_INIT_PL(src, ptrlen_from_strbuf(
+                                  priv->encrypted_key_file));
+    const char *error;
+    ssh2_userkey *skey = ppk_load_s(src, passphrase, &error);
+    if (skey == SSH2_WRONG_PASSPHRASE)
+        return PAGEANT_PP_WRONG;
+    if (!skey)
+        return PAGEANT_PP_CANNOT_CHECK;
+
+    /* Make sure the file really is the key we were asked about */
+    strbuf *blob = makeblob2base(skey->key);
+    bool same = ptrlen_eq_ptrlen(ptrlen_from_strbuf(blob),
+                                 ptrlen_from_strbuf(priv->base_pub));
+    strbuf_free(blob);
+    ssh_key_free(skey->key);
+    sfree(skey->comment);
+    sfree(skey);
+    return same ? PAGEANT_PP_CORRECT : PAGEANT_PP_CANNOT_CHECK;
+}
+
+void pageant_lock_all(bool delete_unencryptable, int *n_locked,
+                      int *n_deleted)
+{
+    PageantPublicKey *pub;
+    *n_locked = *n_deleted = 0;
+    for (int i = 0; (pub = index234(pubkeytree, i)) != NULL;) {
+        PageantPrivateKey *priv = pub_to_priv(pub);
+        bool was_cleartext = (priv->sort.ssh_version == 2 ?
+                              priv->skey != NULL : priv->rkey != NULL);
+        if (reencrypt_key(pub)) {
+            if (was_cleartext)
+                (*n_locked)++;
+            i++;
+        } else if (delete_unencryptable) {
+            /* No encrypted form to go back to: the only way to stop
+             * this key being usable is to forget it. */
+            pk_pub_free(del_pubkey_pos(i));
+            (*n_deleted)++;
+        } else {
+            i++;
+        }
+    }
 }
 
 /* ----------------------------------------------------------------------

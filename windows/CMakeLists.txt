@@ -79,6 +79,7 @@ add_library(guimisc STATIC
 
 add_executable(pageant
   pageant.c
+  webauthn-unlock.c
   help.c
   pageant.rc)
 add_dependencies(pageant generated_licence_h)

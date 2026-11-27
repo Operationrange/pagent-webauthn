@@ -99,9 +99,20 @@ void pageant_handle_msg(PageantClient *pc, PageantClientRequestId *reqid,
 
 /*
  * Send the core Pageant code a response to a passphrase request.
+ *
+ * pageant_passphrase_request_success returns true if the passphrase
+ * was verified by successfully decrypting the key with it. (If it
+ * was wrong, the core will already have issued a fresh passphrase
+ * request before returning false.)
  */
-void pageant_passphrase_request_success(PageantClientDialogId *dlgid,
+bool pageant_passphrase_request_success(PageantClientDialogId *dlgid,
                                         ptrlen passphrase);
+/*
+ * Find out which key a passphrase request is about, in the form of
+ * its public key blob (never including a certificate). The returned
+ * ptrlen is only valid until the request is answered.
+ */
+ptrlen pageant_passphrase_request_key(PageantClientDialogId *dlgid);
 void pageant_passphrase_request_refused(PageantClientDialogId *dlgid);
 
 /*
@@ -123,6 +134,33 @@ bool pageant_delete_nth_ssh2_key(int i);
 bool pageant_reencrypt_nth_ssh2_key(int i);
 void pageant_delete_all(void);
 void pageant_reencrypt_all(void);
+/*
+ * Make the keys in the agent unusable until their passphrases are
+ * given again: keys stored with an encrypted form are re-encrypted,
+ * and the rest are deleted if delete_unencryptable is set. Reports
+ * how many keys went from cleartext to encrypted, and how many were
+ * deleted.
+ */
+void pageant_lock_all(bool delete_unencryptable, int *n_locked,
+                      int *n_deleted);
+
+/*
+ * Check a passphrase against the encrypted key file Pageant holds for
+ * an SSH-2 key (identified by its public blob), without changing the
+ * key's state. CANNOT_CHECK means there's no such key, or no
+ * encrypted form of it.
+ */
+typedef enum {
+    PAGEANT_PP_CORRECT, PAGEANT_PP_WRONG, PAGEANT_PP_CANNOT_CHECK
+} PageantPassphraseCheck;
+PageantPassphraseCheck pageant_check_key_passphrase(ptrlen pubblob,
+                                                    const char *passphrase);
+
+/*
+ * If set, called every time a key is used to sign (or, for SSH-1,
+ * answer a challenge).
+ */
+extern void (*pageant_key_used_hook)(void);
 
 /*
  * This callback must be provided by the Pageant front end code.

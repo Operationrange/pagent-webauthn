@@ -274,6 +274,55 @@ to.
 Start Pageant with the \i\c{\-\-keylist} option to show the main window
 as soon as it starts up.
 
+\S{pageant-cmdline-lock} Locking keys automatically
+
+These options configure automatic locking of keys
+(\k{pageant-autolock}). They override the settings saved from the
+\q{Automatic Locking} dialog, for this run of Pageant only.
+
+\dt \i\c{\-\-lock\-idle} \e{duration}
+
+\dd Lock the keys after this long without keyboard or mouse input.
+
+\dt \i\c{\-\-lock\-agent\-idle} \e{duration}
+
+\dd Lock the keys after this long without any key being used.
+
+\dt \i\c{\-\-lock\-at} \e{HH}\c{:}\e{MM}
+
+\dd Lock the keys every day at this time. You can give this option
+more than once, or give several times separated by commas.
+
+\dt \i\c{\-\-lock\-on\-screenlock}
+
+\dd Lock the keys when the workstation is locked.
+
+\dt \i\c{\-\-lock\-on\-disconnect}
+
+\dd Lock the keys when the Windows session is disconnected.
+
+\dt \i\c{\-\-lock\-on\-sleep}
+
+\dd Lock the keys when the computer goes to sleep or hibernates.
+
+\dt \i\c{\-\-lock\-keep\-unencryptable}
+
+\dd Don't remove keys which can't be re-encrypted when locking.
+
+A \e{duration} is a number of minutes, optionally followed by \c{s},
+\c{m} or \c{h} to specify seconds, minutes or hours: for example
+\c{60}, \c{60m} and \c{1h} all mean an hour. A duration of 0
+turns that kind of locking off. For example:
+
+\c C:\PuTTY\pageant.exe --lock-idle 1h --lock-at 23:00 d:\main.ppk
+
+\S{pageant-cmdline-webauthn} Making a Windows Hello passkey for Remote Desktop
+
+\c{pageant --webauthn-create-passkey} doesn't start the agent. It
+makes a Windows Hello passkey on this computer, for adding to keys in
+a Pageant you use over Remote Desktop from here
+(\k{pageant-webauthn-rdp}), and then exits.
+
 \S{pageant-cmdline-restrict-acl} Restricting the \i{Windows process ACL}
 
 Pageant supports the same \i\c{\-restrict\-acl} option as the other
@@ -387,6 +436,287 @@ box. As far as I know this is a deliberate defensive measure by
 Windows, against malicious software. So make sure you click in the
 prompt window before typing your passphrase, or else the passphrase
 might be sent to somewhere you didn't want to trust with it!
+
+\H{pageant-webauthn} Unlocking keys with WebAuthn
+
+On versions of Windows whose WebAuthn API supports the
+\i{\c{hmac-secret}} (\i{PRF}) extension (WebAuthn API version 4 or
+later, i.e. a reasonably current Windows 11), Pageant can remember
+the passphrase of a key in a form that can only be recovered with the
+help of a \i{WebAuthn} authenticator: typically a \i{FIDO2 security
+key} (USB or NFC) supporting \c{hmac-secret}, or, where Windows
+supports PRF for them, \i{Windows Hello} or a phone. After that,
+instead of typing the passphrase, you just touch the security key
+and enter its PIN, or confirm with Windows Hello.
+
+To set this up, tick the \q{Unlock with WebAuthn next time} box in
+any of Pageant's passphrase prompts \dash either the one shown when
+you add an encrypted key (\k{pageant-mainwin-addkey}), or the one
+shown when an encrypted key is decrypted on demand
+(\k{pageant-deferred-decryption}). Once you have entered the correct
+passphrase, Windows will ask you to choose an authenticator and to
+confirm the creation of a credential, and then to use it once more.
+(The box is not shown at all if this version of Windows cannot
+support the feature.)
+
+From then on, whenever Pageant needs the passphrase for that key, it
+asks Windows for WebAuthn confirmation instead of displaying a
+passphrase prompt. (When a client asks to use a key that is not
+currently decrypted, Pageant also shows a small window saying which
+key is wanted; see \k{pageant-autolock}.) Keys unlocked in this way are marked
+\q{(WebAuthn)} in the Pageant main window (or \q{(WebAuthn: \e{n})}
+if \e{n} authenticators are registered for them; see below).
+
+The passphrase itself remains valid. If you cancel the WebAuthn
+dialog, or if it fails (for example, because the authenticator is
+not available), Pageant falls back to an ordinary passphrase prompt.
+If the stored passphrase no longer works (because you have changed
+the passphrase of the key file), Pageant discards the stale data for
+the authenticator you used, and asks for the new passphrase, with
+the WebAuthn box already ticked so that the authenticator is
+registered again. (Other authenticators registered for the key will
+be dealt with in the same way when you next use them.)
+
+To stop using WebAuthn for a key, select it in the Pageant main
+window, press the \q{WebAuthn...} button and choose \q{Remove all
+WebAuthn data for this key}.
+
+Details:
+
+\b Pageant stores, in the Windows registry under
+\cw{HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\PageantWebAuthn},
+a random salt and, for each registered authenticator, its WebAuthn
+credential ID and a copy of the key's passphrase encrypted with
+AES-256 and authenticated with HMAC-SHA-256 under keys derived from
+that authenticator's \c{hmac-secret} output. Without one of the
+authenticators, this data is useless. The key file is not modified.
+
+\b To use a phone, Windows must support \q{hybrid} (phone as a
+security key, via a QR code and Bluetooth), and the phone must
+support the PRF extension for passkeys (for an iPhone, iOS 18 or
+later).
+
+\b The stored data is identified by the public key, not by the file
+name, so it continues to work if you move the key file.
+
+\b User verification (a PIN, biometric or Windows Hello) is always
+required, so a stolen security key alone is not enough to unlock
+your key.
+
+\b As with typing a passphrase, a malicious program running in your
+Windows session could start a WebAuthn request of its own and hope
+that you confirm it. Don't approve WebAuthn requests you weren't
+expecting.
+
+\S{pageant-webauthn-multi} Using several authenticators
+
+You can register several authenticators for the same key \dash for
+example, a security key, a spare security key kept somewhere safe,
+and a phone \dash and then unlock the key with whichever of them is
+to hand: Windows offers all of them in its dialog.
+
+(Several \e{fingerprints} enrolled in the same Windows Hello or the
+same biometric security key don't need anything extra: any of them
+unlocks the same credential.)
+
+To add an authenticator, select the key in the Pageant main window,
+press the \q{WebAuthn...} button and choose \q{Add another
+authenticator}. Windows will first ask you to confirm with one of the
+authenticators already registered for the key (so that Pageant can
+recover the passphrase), and then to register the new one. If none of
+the registered authenticators is to hand \dash say, you're at a new
+computer, and the key is registered with Windows Hello on another one
+\dash cancel the Windows dialog, and Pageant will ask for the key's
+passphrase instead. An authenticator that is already registered for
+the key cannot be registered again. Ticking the WebAuthn box in a
+passphrase prompt also adds an authenticator rather than replacing the
+existing ones.
+
+Pageant tells Windows how each registered phone or security key was
+reached when it was registered, so that Windows can offer the right
+choices in its dialog: for instance, the option to use a phone, rather
+than only a security key. (Windows Hello credentials are left without
+such a hint, since Windows always looks for those itself, and over
+Remote Desktop the hint can stop Windows Hello on the client computer
+from using them.)
+
+Windows Hello credentials belong to one computer: Windows Hello on
+another computer is a different authenticator, which has to be
+registered separately.
+
+Pageant registers a discoverable credential (a \q{passkey}). On a
+security key, each SSH key takes one of its passkey slots, and
+registering the same key again reuses it.
+
+If Pageant runs in a Remote Desktop session, Windows Hello, phones and
+security keys of the computer you're connecting \e{from} can only be
+used if the Remote Desktop client redirects WebAuthn requests to it.
+In the Windows Remote Desktop Connection client, that's the
+\q{WebAuthn (Windows Hello or security keys)} box under \q{Local
+Resources}, \q{More...} (or \cw{redirectwebauthn:i:1} in an
+\cw{.rdp} file), and the remote computer must not have WebAuthn
+redirection disabled by policy. Without redirection, Windows looks for
+authenticators on the remote computer instead, which usually leaves
+only a security key plugged into it. Using a phone also needs
+Bluetooth on whichever computer shows the Windows dialog.
+
+\S{pageant-webauthn-rdp} Windows Hello over Remote Desktop
+
+Windows Hello on the computer you connect \e{from} can be added like
+any other authenticator, with \q{Add another authenticator}: Windows
+offers it in its dialog on that computer.
+
+If that fails, check Windows Hello on that computer directly, and if
+it works there, add the passkey it makes from the remote session:
+
+\b On the computer you connect from (not in a Remote Desktop session),
+run \c{pageant --webauthn-create-passkey}. This makes a Windows Hello
+passkey for Pageant there, and checks that it gives an hmac-secret
+value. Running it again replaces that passkey.
+
+\b In the Remote Desktop session, select the key in Pageant's key list,
+press \q{WebAuthn...} and choose \q{Add an existing passkey}. Confirm
+with an authenticator already registered for the key (or type its
+passphrase), then choose the passkey called \q{Pageant passkey} from
+the list Windows offers, and confirm with Windows Hello.
+
+The same passkey can be added to several keys.
+
+Windows Hello gives Pageant its hmac-secret value only on recent
+versions of Windows 11. On some Windows 11 computers it also has a
+defect that makes it refuse that value for every passkey, even one
+that gave it when it was created: the
+\cw{Microsoft-Windows-WebAuthN/Operational} event log of that computer
+then shows error \cw{0x8009000B} (\q{key not valid for use in
+specified state}). Re-creating Windows Hello's keys is reported to cure
+it: run \c{certutil -DeleteHelloContainer} there (not as
+administrator), sign out, sign in with the account password, and set
+up the PIN and fingerprint again. This deletes all passkeys kept in
+Windows Hello on that computer (\q{Settings}, \q{Accounts},
+\q{Passkeys} lists them), so check that list first. Re-enrolling only
+the fingerprint doesn't help.
+
+\S{pageant-webauthn-troubleshooting} Registration details and troubleshooting
+
+Registering an authenticator takes two confirmations: one to create a
+credential, and one to use it, which gives Pageant the value it
+encrypts the passphrase with. Windows Hello can only use a passkey
+about 30 seconds after creating it, so after registering Windows Hello
+Pageant shows a countdown before the second confirmation. Over Remote
+Desktop, Pageant asks for a third confirmation and checks that the
+authenticator gave the same answer both times, since that answer
+travels through the redirection; it also waits and retries if Windows
+reports that the previous request is still being finished on the
+client computer.
+
+Over Remote Desktop, a WebAuthn request can also hang: if the
+connection drops while Windows is waiting for the client computer, the
+request may never come back, and cancelling it may not help either.
+So Pageant stops waiting for a request that Windows hasn't answered
+within a minute after Windows' own two-minute time limit, and goes on
+to ask for the passphrase instead; and if you cancel a request (for
+example with \q{Enter passphrase instead}), Pageant waits for Windows
+to let go of it for only a few seconds. Windows may refuse new
+WebAuthn requests as busy until the abandoned one has finished.
+
+Windows reports most WebAuthn failures inside its own dialog, and to
+Pageant they look just like the user cancelling. To help find out what
+went wrong, Pageant keeps a log of its WebAuthn operations in
+\c{pageant-webauthn.log}, in the same folder as \c{pageant.exe} if it
+can write there, or else in your local application data folder
+(\c{%LOCALAPPDATA%}); \q{Show diagnostic log} in the \q{WebAuthn...}
+menu opens it. It records the versions of Windows and of its WebAuthn
+API, whether Pageant is running in a Remote Desktop session, what
+Pageant asked Windows for and what came back (error names, timings,
+which kind of authenticator was used, whether it returned the
+hmac-secret value), but never passphrases or other secrets. After a
+failure, Pageant also copies the last few minutes of Windows' own
+WebAuthn event log (\c{Microsoft-Windows-WebAuthN/Operational}) into
+it. (With Remote Desktop WebAuthn redirection, the most informative
+events may be in that event log on the client computer instead.)
+
+The same menu lists the registered authenticators (with the kind of
+authenticator and the date it was added), so you can remove one you
+have lost, or remove all of them.
+
+\H{pageant-autolock} Locking keys automatically
+
+Pageant can \q{lock} all its keys automatically, so that they can't
+be used until you have supplied the passphrase again, or confirmed
+with WebAuthn (\k{pageant-webauthn}).
+
+Locking works like \q{Re-encrypt} (\k{pageant-deferred-decryption}):
+Pageant throws away its decrypted copy of each key, and keeps only the
+encrypted key file. The key stays in Pageant's list, and clients can
+still see its public half; but the next time a client tries to use
+it, Pageant asks for it to be unlocked. So a program which gets access
+to Pageant while you're away \dash malware in your session, someone at
+your unlocked computer, or a compromised server you have forwarded the
+agent to \dash can't use your keys without your confirmation, and
+nothing needs to be loaded again when you come back.
+
+When you add a passphrase-protected key file to Pageant in the
+ordinary way, Pageant keeps its encrypted form as well, so that it can
+be locked; such keys are shown as \q{(re-encryptable)}. A key with no
+encrypted form to go back to (an SSH-1 key, a key file without a
+passphrase, or a key added by another program such as \c{ssh-add})
+can't be locked; you can choose whether such keys are removed from
+Pageant when the others are locked.
+
+To configure automatic locking, right-click the Pageant icon in the
+system tray and choose \q{Automatic Locking}. The settings are saved
+in the registry and take effect at once. You can lock the keys in any
+combination of these circumstances:
+
+\b \q{After no keyboard or mouse input for} some time. Unlocking a
+key also counts as activity, so a key you have just unlocked (perhaps
+with a fingerprint, without touching the keyboard) isn't immediately
+locked again.
+
+\b \q{After no key has been used for} some time, counting from the
+last time any key in Pageant was used to sign anything (or was
+unlocked).
+
+\b \q{When the workstation is locked}, for example by pressing
+Windows+L.
+
+\b \q{When the session is disconnected}: a Remote Desktop session
+being disconnected, or the console session being switched to another
+user.
+
+\b \q{When the computer goes to sleep or hibernates}.
+
+\b \q{Every day at} one or more times of day (24-hour clock, local
+time), separated by commas. If the computer was asleep at the time,
+the keys are locked as soon as it wakes up.
+
+Durations are written as a number of minutes, or with a unit: for
+example \c{30}, \c{90s}, \c{45m} or \c{2h}.
+
+The dialog also has these settings:
+
+\b \q{Keys which cannot be re-encrypted}: whether to remove such keys
+from Pageant when locking (the default), or leave them usable.
+
+\b \q{Show a notification when keys are locked}: a notification from
+the Pageant system tray icon says what caused the locking, and how many
+keys were locked or removed.
+
+\b \q{Bring unlock prompts to the top of the screen}: when a client
+wants to use a locked key, Pageant's prompt is kept on top of other
+windows. If the key is set up for WebAuthn, Pageant shows a small
+\q{Unlocking Key} window saying which key is wanted, over which
+Windows shows its Windows Hello or security key dialog; that window
+has a button to type the passphrase instead, and a \q{Cancel} button
+to refuse the request. (Windows usually won't let Pageant take the
+keyboard focus away from the program you're using, so the window's
+taskbar button may flash instead.)
+
+You can also lock all the keys at any time by choosing \q{Lock All
+Keys Now} from the system tray menu.
+
+The same settings can be given on the command line
+(\k{pageant-cmdline-lock}).
 
 \H{pageant-security} Security considerations
 

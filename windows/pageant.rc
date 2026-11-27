@@ -14,20 +14,24 @@
 IDI_MAINICON ICON "pageant.ico"
 IDI_TRAYICON ICON "pageants.ico"
 
-IDD_LOAD_PASSPHRASE DIALOG DISCARDABLE 0, 0, 140, 60
+/* The WebAuthn checkbox is removed at run time, with everything
+ * below it moved up, if WebAuthn isn't available. */
+IDD_LOAD_PASSPHRASE DIALOG DISCARDABLE 0, 0, 170, 74
 STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Pageant: Loading Encrypted Key"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    CTEXT "Enter passphrase to load key", IDC_PASSPHRASE_STATIC1, 10, 6, 120, 8
-    CTEXT "", IDC_PASSPHRASE_FINGERPRINT, 10, 16, 120, 8
-    EDITTEXT IDC_PASSPHRASE_EDITBOX, 10, 26, 120, 12,
+    CTEXT "Enter passphrase to load key", IDC_PASSPHRASE_STATIC1, 10, 6, 150, 8
+    CTEXT "", IDC_PASSPHRASE_FINGERPRINT, 10, 16, 150, 8
+    EDITTEXT IDC_PASSPHRASE_EDITBOX, 10, 26, 150, 12,
         ES_PASSWORD | ES_AUTOHSCROLL
-    DEFPUSHBUTTON "O&K", IDOK, 20, 42, 40, 14
-    PUSHBUTTON "&Cancel", IDCANCEL, 80, 42, 40, 14
+    AUTOCHECKBOX "Unlock with &WebAuthn next time", IDC_PASSPHRASE_WEBAUTHN,
+        10, 42, 150, 10
+    DEFPUSHBUTTON "O&K", IDOK, 35, 56, 40, 14
+    PUSHBUTTON "&Cancel", IDCANCEL, 95, 56, 40, 14
 END
 
-IDD_ONDEMAND_PASSPHRASE DIALOG DISCARDABLE 0, 0, 250, 78
+IDD_ONDEMAND_PASSPHRASE DIALOG DISCARDABLE 0, 0, 250, 92
 STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Pageant: Decrypting Stored Key"
 FONT 8, "MS Shell Dlg"
@@ -41,9 +45,67 @@ BEGIN
         IDC_PASSPHRASE_STATIC3, 10, 34, 230, 8
     EDITTEXT IDC_PASSPHRASE_EDITBOX, 10, 44, 230, 12,
         ES_PASSWORD | ES_AUTOHSCROLL
-    DEFPUSHBUTTON "O&K", IDOK, 45, 60, 40, 14
-    PUSHBUTTON "&Cancel", IDCANCEL, 105, 60, 40, 14
-    PUSHBUTTON "&Help", IDHELP, 165, 60, 50, 14
+    AUTOCHECKBOX "Unlock this key with &WebAuthn next time",
+        IDC_PASSPHRASE_WEBAUTHN, 10, 60, 230, 10
+    DEFPUSHBUTTON "O&K", IDOK, 45, 74, 40, 14
+    PUSHBUTTON "&Cancel", IDCANCEL, 105, 74, 40, 14
+    PUSHBUTTON "&Help", IDHELP, 165, 74, 50, 14
+END
+
+IDD_ONDEMAND_WEBAUTHN DIALOG DISCARDABLE 0, 0, 250, 68
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Pageant: Unlocking Key"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    CTEXT "A client of Pageant wants to use the following key:",
+        IDC_WAREQ_STATIC1, 10, 6, 230, 8
+    CTEXT "", IDC_WAREQ_KEY, 10, 16, 230, 8
+    CTEXT "Confirm with Windows Hello or your security key to unlock it.",
+        IDC_WAREQ_STATIC2, 10, 30, 230, 8
+    PUSHBUTTON "Enter &passphrase instead", IDC_WAREQ_PASSPHRASE,
+        50, 46, 95, 14
+    PUSHBUTTON "&Cancel", IDCANCEL, 150, 46, 50, 14
+END
+
+/* Accelerators used: iuwdsarlnbh */
+IDD_AUTOLOCK DIALOG DISCARDABLE 0, 0, 270, 214
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Pageant: Automatic Locking"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Lock all keys", IDC_AL_GROUP1, 7, 4, 256, 112
+    AUTOCHECKBOX "After no keyboard or mouse &input for", IDC_AL_IDLE,
+        14, 17, 150, 10
+    EDITTEXT IDC_AL_IDLE_EDIT, 168, 15, 40, 12, ES_AUTOHSCROLL
+    LTEXT "(e.g. 60m, 1h)", IDC_AL_STATIC1, 212, 17, 48, 8
+    AUTOCHECKBOX "After no key has been &used for", IDC_AL_AGENTIDLE,
+        14, 33, 150, 10
+    EDITTEXT IDC_AL_AGENTIDLE_EDIT, 168, 31, 40, 12, ES_AUTOHSCROLL
+    LTEXT "(e.g. 30m)", IDC_AL_STATIC2, 212, 33, 48, 8
+    AUTOCHECKBOX "When the &workstation is locked (Win+L)",
+        IDC_AL_SCREENLOCK, 14, 49, 240, 10
+    AUTOCHECKBOX "When the session is &disconnected (Remote Desktop, switch user)",
+        IDC_AL_DISCONNECT, 14, 63, 240, 10
+    AUTOCHECKBOX "When the computer goes to &sleep or hibernates",
+        IDC_AL_SUSPEND, 14, 77, 240, 10
+    AUTOCHECKBOX "Every day &at:", IDC_AL_TIMES, 14, 95, 70, 10
+    EDITTEXT IDC_AL_TIMES_EDIT, 86, 93, 80, 12, ES_AUTOHSCROLL
+    LTEXT "(HH:MM, comma-separated)", IDC_AL_STATIC3, 170, 95, 90, 8
+    GROUPBOX "Keys which cannot be re-encrypted", IDC_AL_GROUP2,
+        7, 120, 256, 38
+    CONTROL "&Remove them from Pageant when locking", IDC_AL_REMOVE,
+        "Button", BS_AUTORADIOBUTTON | WS_TABSTOP | WS_GROUP,
+        14, 132, 240, 10
+    CONTROL "&Leave them usable", IDC_AL_KEEP,
+        "Button", BS_AUTORADIOBUTTON, 14, 144, 240, 10
+    CONTROL "Show a &notification when keys are locked", IDC_AL_NOTIFY,
+        "Button", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP,
+        14, 164, 240, 10
+    AUTOCHECKBOX "&Bring unlock prompts to the top of the screen",
+        IDC_AL_RAISE, 14, 178, 240, 10
+    DEFPUSHBUTTON "OK", IDOK, 104, 194, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 158, 194, 50, 14
+    PUSHBUTTON "&Help", IDHELP, 213, 194, 50, 14
 END
 
 IDD_KEYLIST DIALOG DISCARDABLE 0, 0, 450, 236
@@ -55,6 +117,7 @@ BEGIN
         LBS_EXTENDEDSEL | LBS_OWNERDRAWFIXED | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON "&Add Key", IDC_KEYLIST_ADDKEY, 10, 187, 60, 14
     PUSHBUTTON "Add Key (&encrypted)", IDC_KEYLIST_ADDKEY_ENC, 75, 187, 80, 14
+    PUSHBUTTON "&WebAuthn...", IDC_KEYLIST_WEBAUTHN, 250, 187, 60, 14
     PUSHBUTTON "Re-e&ncrypt", IDC_KEYLIST_REENCRYPT, 315, 187, 60, 14
     PUSHBUTTON "&Remove", IDC_KEYLIST_REMOVE, 380, 187, 60, 14
     PUSHBUTTON "&Help", IDC_KEYLIST_HELP, 10, 212, 50, 14
